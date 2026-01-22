@@ -17,28 +17,25 @@ import (
 
 // Server represents the HTTP server
 type Server struct {
-	config         *types.Config
-	router         *router.Router
-	notifier       notifier.Notifier
-	templateEngine *notifier.TemplateEngine
-	logger         *zap.Logger
-	httpServer     *http.Server
+	config          *types.Config
+	router          *router.Router
+	notifierManager *notifier.Manager
+	logger          *zap.Logger
+	httpServer      *http.Server
 }
 
 // NewServer creates a new HTTP server
 func NewServer(
 	config *types.Config,
 	alertRouter *router.Router,
-	notif notifier.Notifier,
-	templateEngine *notifier.TemplateEngine,
+	notifierManager *notifier.Manager,
 	logger *zap.Logger,
 ) *Server {
 	return &Server{
-		config:         config,
-		router:         alertRouter,
-		notifier:       notif,
-		templateEngine: templateEngine,
-		logger:         logger,
+		config:          config,
+		router:          alertRouter,
+		notifierManager: notifierManager,
+		logger:          logger,
 	}
 }
 
@@ -131,8 +128,8 @@ func (s *Server) processAlert(alert types.Alert) error {
 		}
 	}
 
-	// Send notification
-	if err := s.notifier.Send(alert, *receiver, tmpl); err != nil {
+	// Send notification using manager
+	if err := s.notifierManager.Send(alert, *receiver, tmpl); err != nil {
 		return fmt.Errorf("notification failed: %w", err)
 	}
 

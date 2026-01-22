@@ -43,20 +43,17 @@ func main() {
 
 	logger.Info("configuration loaded successfully")
 
-	// Initialize template engine
-	templateEngine, err := notifier.NewTemplateEngine(cfg.Templates)
+	// Initialize notification manager with all channels
+	notifierManager, err := notifier.NewManager(cfg.Templates, logger)
 	if err != nil {
-		logger.Fatal("failed to initialize template engine", zap.Error(err))
+		logger.Fatal("failed to initialize notifier manager", zap.Error(err))
 	}
-
-	// Initialize notifier (Feishu only in Phase 1)
-	feishuNotifier := notifier.NewFeishuNotifier(templateEngine, logger)
 
 	// Initialize router
 	alertRouter := router.NewRouter(cfg.Routes, cfg.Receivers, logger)
 
 	// Initialize server
-	srv := server.NewServer(cfg, alertRouter, feishuNotifier, templateEngine, logger)
+	srv := server.NewServer(cfg, alertRouter, notifierManager, logger)
 
 	// Start server in a goroutine
 	go func() {

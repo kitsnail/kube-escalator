@@ -43,6 +43,7 @@ type Receiver struct {
 	Name       string   `yaml:"name"`
 	Type       string   `yaml:"type"`        // feishu, wecom, dingtalk
 	WebhookURL string   `yaml:"webhook_url"` // Can contain env var like ${VAR}
+	Secret     string   `yaml:"secret"`      // DingTalk sign secret (optional)
 	Template   string   `yaml:"template"`    // Template name
 	AtAll      bool     `yaml:"at_all"`
 	AtUsers    []string `yaml:"at_users"`

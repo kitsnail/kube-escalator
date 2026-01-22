@@ -1,0 +1,132 @@
+server:
+  port: 8080
+  read_timeout: 30s
+  write_timeout: 30s
+
+log:
+  level: info
+  format: json
+
+# Routing rules
+routes:
+  # Critical alerts from production namespaces -> Feishu
+  - name: critical-prod-feishu
+    matchers:
+      - key: severity
+        operator: "="
+        value: critical
+      - key: namespace
+        operator: "=~"
+        value: "prod-.*"
+    receiver: feishu-ops-critical
+
+  # Warning alerts -> WeChat Work
+  - name: warning-wecom
+    matchers:
+      - key: severity
+        operator: "="
+        value: warning
+    receiver: wecom-ops-warning
+
+  # Info alerts -> DingTalk
+  - name: info-dingtalk
+    matchers:
+      - key: severity
+        operator: "="
+        value: info
+    receiver: dingtalk-ops-info
+
+  # Default route (fallback) -> Feishu
+  - name: default
+    receiver: feishu-ops-default
+
+# Notification receivers
+receivers:
+  # Feishu receivers
+  - name: feishu-ops-critical
+    type: feishu
+    webhook_url: ${FEISHU_WEBHOOK_CRITICAL}
+    template: feishu-critical
+    at_all: false
+    at_users:
+      - "user_id_123"
+
+  - name: feishu-ops-default
+    type: feishu
+    webhook_url: ${FEISHU_WEBHOOK_DEFAULT}
+    template: feishu-default
+    at_all: false
+
+  # WeChat Work receivers
+  - name: wecom-ops-warning
+    type: wecom
+    webhook_url: ${WECOM_WEBHOOK_WARNING}
+    template: wecom-default
+    at_all: false
+    at_users:
+      - "@user123"
+
+  # DingTalk receivers
+  - name: dingtalk-ops-info
+    type: dingtalk
+    webhook_url: ${DINGTALK_WEBHOOK_INFO}
+    secret: ${DINGTALK_SECRET}  # Optional: for signature verification
+    template: dingtalk-default
+    at_all: false
+    at_users:
+      - "18612345678"  # Phone numbers for DingTalk
+
+# Message templates
+templates:
+  # Feishu templates
+  - name: feishu-critical
+    content: |
+      🚨 **严重告警**
+
+      **告警名称**: {{ .Labels.alertname }}
+      **严重级别**: {{ .Labels.severity }}
+      **集群**: {{ index .Labels "cluster" | default "unknown" }}
+      **命名空间**: {{ .Labels.namespace }}
+      **实例**: {{ .Labels.instance }}
+
+      **描述**: {{ .Annotations.summary }}
+
+      **详情**: {{ .Annotations.description }}
+
+      **开始时间**: {{ .StartsAt.Format "2006-01-02 15:04:05" }}
+      **状态**: {{ .Status }}
+
+  - name: feishu-default
+    content: |
+      📢 **告警通知**
+
+      **告警**: {{ .Labels.alertname }}
+      **级别**: {{ index .Labels "severity" | default "unknown" }}
+      **描述**: {{ .Annotations.summary }}
+      **时间**: {{ .StartsAt.Format "2006-01-02 15:04:05" }}
+
+  # WeChat Work templates
+  - name: wecom-default
+    content: |
+      ## ⚠️ 告警通知
+
+      **告警名称**: {{ .Labels.alertname }}
+      **严重级别**: <font color="warning">{{ .Labels.severity }}</font>
+      **命名空间**: {{ .Labels.namespace }}
+
+      > {{ .Annotations.summary }}
+
+      **时间**: {{ .StartsAt.Format "2006-01-02 15:04:05" }}
+
+  # DingTalk templates
+  - name: dingtalk-default
+    content: |
+      # 告警通知
+
+      **告警**: {{ .Labels.alertname }}
+
+      **级别**: {{ .Labels.severity }}
+
+      **描述**: {{ .Annotations.summary }}
+
+      **时间**: {{ .StartsAt.Format "2006-01-02 15:04:05" }}
