@@ -1,0 +1,187 @@
+server:
+  port: 8080
+  read_timeout: 30s
+  write_timeout: 30s
+
+log:
+  level: info
+  format: json
+
+# Routing rules with escalations
+routes:
+  # Critical alerts with escalation
+  - name: critical-prod-escalate
+    matchers:
+      - key: severity
+        operator: "="
+        value: critical
+      - key: namespace
+        operator: "=~"
+        value: "prod-.*"
+    receiver: feishu-ops-critical
+    escalations:
+      - level: 1
+        after: 5m
+        receiver: feishu-ops-manager
+      - level: 2
+        after: 15m
+        receiver: feishu-ops-oncall
+
+  # Warning alerts
+  - name: warning-alerts
+    matchers:
+      - key: severity
+        operator: "="
+        value: warning
+    receiver: wecom-ops-warning
+
+  # Default route
+  - name: default
+    receiver: dingtalk-ops-default
+
+# Notification receivers
+receivers:
+  - name: feishu-ops-critical
+    type: feishu
+    webhook_url: ${FEISHU_WEBHOOK_CRITICAL}
+    template: feishu-critical
+    at_all: false
+
+  - name: feishu-ops-manager
+    type: feishu
+    webhook_url: ${FEISHU_WEBHOOK_MANAGER}
+    template: feishu-escalation
+    at_all: false
+    at_users:
+      - "manager_id_123"
+
+  - name: feishu-ops-oncall
+    type: feishu
+    webhook_url: ${FEISHU_WEBHOOK_ONCALL}
+    template: feishu-escalation
+    at_all: true
+
+  - name: wecom-ops-warning
+    type: wecom
+    webhook_url: ${WECOM_WEBHOOK_WARNING}
+    template: wecom-default
+
+  - name: dingtalk-ops-default
+    type: dingtalk
+    webhook_url: ${DINGTALK_WEBHOOK_DEFAULT}
+    secret: ${DINGTALK_SECRET}
+    template: dingtalk-default
+
+# Message templates
+templates:
+  - name: feishu-critical
+    content: |
+      🚨 **严重告警**
+
+      **告警名称**: {{ .Labels.alertname }}
+      **严重级别**: {{ .Labels.severity }}
+      **集群**: {{ index .Labels "cluster" | default "unknown" }}
+      **命名空间**: {{ .Labels.namespace }}
+      **实例**: {{ .Labels.instance }}
+
+      **描述**: {{ .Annotations.summary }}
+      **详情**: {{ .Annotations.description }}
+
+      **开始时间**: {{ .StartsAt.Format "2006-01-02 15:04:05" }}
+      **状态**: {{ .Status }}
+
+  - name: feishu-escalation
+    content: |
+      🆙 **告警升级通知**
+
+      **告警名称**: {{ .Labels.alertname }}
+      **级别**: {{ .Labels.severity }}
+      **描述**: {{ .Annotations.summary }}
+
+      ⏰ 该告警已持续一段时间未解决，请尽快处理！
+
+      **开始时间**: {{ .StartsAt.Format "2006-01-02 15:04:05" }}
+
+  - name: wecom-default
+    content: |
+      ## ⚠️ 告警通知
+
+      **告警**: {{ .Labels.alertname }}
+      **级别**: <font color="warning">{{ .Labels.severity }}</font>
+      **描述**: {{ .Annotations.summary }}
+      **时间**: {{ .StartsAt.Format "2006-01-02 15:04:05" }}
+
+  - name: dingtalk-default
+    content: |
+      # 告警通知
+
+      **告警**: {{ .Labels.alertname }}
+      **级别**: {{ .Labels.severity }}
+      **描述**: {{ .Annotations.summary }}
+      **时间**: {{ .StartsAt.Format "2006-01-02 15:04:05" }}
+
+# Silence rules (Phase 3)
+silences:
+  # Maintenance window
+  - name: weekend-maintenance
+    matchers:
+      - key: alertname
+        operator: "=~"
+        value: "Disk.*"
+    start_time: "2024-01-27T00:00:00Z"
+    end_time: "2024-01-27T06:00:00Z"
+    comment: "Scheduled weekend maintenance"
+    created_by: "ops-team"
+
+  # Development environment silence
+  - name: dev-env-silence
+    matchers:
+      - key: namespace
+        operator: "=~"
+        value: "dev-.*"
+      - key: severity
+        operator: "="
+        value: "warning"
+    start_time: "2024-01-20T00:00:00Z"
+    end_time: "2024-12-31T23:59:59Z"
+    comment: "Suppress dev warnings"
+    created_by: "admin"
+
+# Inhibit rules (Phase 3)
+inhibit_rules:
+  # When node is down, inhibit pod alerts on that node
+  - source_matchers:
+      - key: alertname
+        operator: "="
+        value: "NodeDown"
+    target_matchers:
+      - key: alertname
+        operator: "=~"
+        value: "Pod.*"
+    equal:
+      - node
+
+  # When cluster is unreachable, inhibit all alerts from that cluster
+  - source_matchers:
+      - key: alertname
+        operator: "="
+        value: "ClusterUnreachable"
+    target_matchers:
+      - key: severity
+        operator: "="
+        value: "warning"
+    equal:
+      - cluster
+
+  # When critical alert fires, inhibit related warnings
+  - source_matchers:
+      - key: severity
+        operator: "="
+        value: "critical"
+    target_matchers:
+      - key: severity
+        operator: "="
+        value: "warning"
+    equal:
+      - alertname
+      - instance

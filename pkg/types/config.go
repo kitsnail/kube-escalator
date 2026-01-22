@@ -4,11 +4,13 @@ import "time"
 
 // Config represents the application configuration
 type Config struct {
-	Server    ServerConfig `yaml:"server"`
-	Log       LogConfig    `yaml:"log"`
-	Routes    []Route      `yaml:"routes"`
-	Receivers []Receiver   `yaml:"receivers"`
-	Templates []Template   `yaml:"templates"`
+	Server       ServerConfig    `yaml:"server"`
+	Log          LogConfig       `yaml:"log"`
+	Routes       []Route         `yaml:"routes"`
+	Receivers    []Receiver      `yaml:"receivers"`
+	Templates    []Template      `yaml:"templates"`
+	Silences     []SilenceRule   `yaml:"silences"`      // Phase 3
+	InhibitRules []InhibitRule   `yaml:"inhibit_rules"` // Phase 3
 }
 
 // ServerConfig represents server configuration
@@ -26,9 +28,10 @@ type LogConfig struct {
 
 // Route represents a routing rule
 type Route struct {
-	Name     string    `yaml:"name"`
-	Matchers []Matcher `yaml:"matchers"`
-	Receiver string    `yaml:"receiver"` // Name of the receiver
+	Name        string       `yaml:"name"`
+	Matchers    []Matcher    `yaml:"matchers"`
+	Receiver    string       `yaml:"receiver"` // Name of the receiver
+	Escalations []Escalation `yaml:"escalations"` // Phase 3: Escalation levels
 }
 
 // Matcher represents a label matcher
@@ -73,4 +76,33 @@ func (c *Config) Validate() error {
 		c.Log.Format = "json"
 	}
 	return nil
+}
+
+// SilenceRule represents a silence rule
+type SilenceRule struct {
+	Name      string    `yaml:"name"`
+	Matchers  []Matcher `yaml:"matchers"`
+	StartTime time.Time `yaml:"start_time"`
+	EndTime   time.Time `yaml:"end_time"`
+	Comment   string    `yaml:"comment"`
+	CreatedBy string    `yaml:"created_by"`
+}
+
+// IsActive checks if a silence rule is currently active
+func (s *SilenceRule) IsActive(now time.Time) bool {
+	return now.After(s.StartTime) && now.Before(s.EndTime)
+}
+
+// InhibitRule represents an inhibition rule
+type InhibitRule struct {
+	SourceMatchers []Matcher `yaml:"source_matchers"`
+	TargetMatchers []Matcher `yaml:"target_matchers"`
+	Equal          []string  `yaml:"equal"` // Labels that must be equal
+}
+
+// Escalation represents an escalation level
+type Escalation struct {
+	Level    int           `yaml:"level"`
+	After    time.Duration `yaml:"after"`
+	Receiver string        `yaml:"receiver"`
 }
