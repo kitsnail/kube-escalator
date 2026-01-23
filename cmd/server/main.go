@@ -10,6 +10,7 @@ import (
 
 	"github.com/kitsnail/kube-escalator/internal/config"
 	"github.com/kitsnail/kube-escalator/internal/notifier"
+	"github.com/kitsnail/kube-escalator/internal/processor"
 	"github.com/kitsnail/kube-escalator/internal/router"
 	"github.com/kitsnail/kube-escalator/internal/server"
 	"github.com/kitsnail/kube-escalator/pkg/types"
@@ -52,8 +53,29 @@ func main() {
 	// Initialize router
 	alertRouter := router.NewRouter(cfg.Routes, cfg.Receivers, logger)
 
+	// Initialize processor components
+	// Phase 2: Deduplicator
+	deduplicator := processor.NewDeduplicator(5*time.Minute, logger)
+
+	// Phase 3: Silencer (if silence rules configured)
+	var silencer *processor.Silencer
+	if len(cfg.Silences) > 0 {
+		silencer = processor.NewSilencer(cfg.Silences, logger)
+		logger.Info("silencer initialized", zap.Int("rules", len(cfg.Silences)))
+	}
+
+	// Phase 3: Inhibitor (if inhibit rules configured)
+	var inhibitor *processor.Inhibitor
+	if len(cfg.InhibitRules) > 0 {
+		inhibitor = processor.NewInhibitor(cfg.InhibitRules, logger)
+		logger.Info("inhibitor initialized", zap.Int("rules", len(cfg.InhibitRules)))
+	}
+
+	// Phase 3: Escalation Manager - will set callback in server
+	var escalationManager *processor.EscalationManager
+
 	// Initialize server
-	srv := server.NewServer(cfg, alertRouter, notifierManager, logger)
+	srv := server.NewServer(cfg, alertRouter, notifierManager, deduplicator, silencer, inhibitor, escalationManager, logger)
 
 	// Start server in a goroutine
 	go func() {

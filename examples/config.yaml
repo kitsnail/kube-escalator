@@ -62,7 +62,7 @@ templates:
 
       告警名称: {{ .Labels.alertname }}
       严重级别: {{ .Labels.severity }}
-      集群: {{ index .Labels "cluster" | default "unknown" }}
+      集群: {{ if .Labels.cluster }}{{ .Labels.cluster }}{{ else }}unknown{{ end }}
       命名空间: {{ .Labels.namespace }}
       实例: {{ .Labels.instance }}
 
@@ -78,6 +78,6 @@ templates:
       📢 告警通知
 
       告警: {{ .Labels.alertname }}
-      级别: {{ index .Labels "severity" | default "unknown" }}
+      级别: {{ if .Labels.severity }}{{ .Labels.severity }}{{ else }}unknown{{ end }}
       描述: {{ .Annotations.summary }}
       时间: {{ .StartsAt.Format "2006-01-02 15:04:05" }}
