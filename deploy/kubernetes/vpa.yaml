@@ -1,0 +1,40 @@
+# VerticalPodAutoscaler (VPA) Configuration
+#
+# NOTE: VPA is OPTIONAL and requires the VPA controller to be installed in your cluster.
+# If you see errors about VPA not being found, you can safely ignore this file.
+#
+# To install VPA in your cluster:
+# git clone https://github.com/kubernetes/autoscaler.git
+# cd autoscaler/vertical-pod-autoscaler
+# ./hack/vpa-up.sh
+#
+# Or using Helm:
+# helm repo add fairwinds-stable https://charts.fairwinds.com/stable
+# helm install vpa fairwinds-stable/vpa --namespace kube-system
+
+---
+# VerticalPodAutoscaler - Automatically adjusts CPU/memory requests and limits
+apiVersion: autoscaling.k8s.io/v1
+kind: VerticalPodAutoscaler
+metadata:
+  name: kube-escalator-vpa
+  namespace: default
+spec:
+  targetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: kube-escalator
+
+  updatePolicy:
+    updateMode: "Auto"  # Options: "Off", "Initial", "Recreate", "Auto"
+
+  resourcePolicy:
+    containerPolicies:
+      - containerName: kube-escalator
+        minAllowed:
+          cpu: 100m
+          memory: 128Mi
+        maxAllowed:
+          cpu: 2000m
+          memory: 2Gi
+        controlledResources: ["cpu", "memory"]

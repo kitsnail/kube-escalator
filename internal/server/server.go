@@ -123,31 +123,94 @@ func (s *Server) Start() error {
 	if staticFS, err := web.GetFS(); err == nil {
 		s.logger.Info("serving web UI", zap.Bool("embedded", web.IsEmbedded()))
 
-		httpFS := http.FS(staticFS)
-
-		// Serve static assets
-		r.StaticFS("/assets", http.FS(mustSub(staticFS, "assets")))
-
-		// Serve index.html for root and all non-API routes
-		serveIndex := func(c *gin.Context) {
-			c.FileFromFS("index.html", httpFS)
+		// Verify index.html exists
+		if _, err := staticFS.Open("index.html"); err != nil {
+			s.logger.Error("index.html not found in embedded filesystem", zap.Error(err))
+		} else {
+			s.logger.Info("index.html successfully found in embedded filesystem")
 		}
-		r.GET("/", serveIndex)
-		r.GET("/dashboard", serveIndex)
-		r.GET("/alerts", serveIndex)
-		r.GET("/config/*any", serveIndex)
-		r.GET("/silences", serveIndex)
-		r.GET("/inhibit-rules", serveIndex)
-		r.GET("/statistics", serveIndex)
 
-		// Fallback to index.html for other SPA routes
+		// Serve Next.js static assets
+		nextFS, _ := fs.Sub(staticFS, "_next")
+		r.GET("/_next/*filepath", func(c *gin.Context) {
+			// Strip /_next prefix
+			filepath := c.Param("filepath")
+			c.FileFromFS(filepath, http.FS(nextFS))
+		})
+
+		// Serve static files via NoRoute (must be registered after all other routes)
 		r.NoRoute(func(c *gin.Context) {
 			path := c.Request.URL.Path
+
+			// Skip API routes
 			if len(path) >= 4 && path[:4] == "/api" {
 				c.JSON(http.StatusNotFound, gin.H{"error": "not found"})
 				return
 			}
-			c.FileFromFS("index.html", httpFS)
+
+			filepath := path[1:] // Remove leading /
+			if filepath == "" {
+				filepath = "index.html"
+			}
+
+			// Helper to get extension safely
+			getExt := func(p string) string {
+				if len(p) < 5 {
+					return ""
+				}
+				for i := len(p) - 1; i >= 0; i-- {
+					if p[i] == '.' {
+						return p[i:]
+					}
+				}
+				return ""
+			}
+
+			// Try to open file
+			file, err := staticFS.Open(filepath)
+			if err != nil {
+				// For HTML routes that don't exist, try appending .html
+				if _, statErr := staticFS.Open(filepath + ".html"); statErr == nil {
+					file, err = staticFS.Open(filepath + ".html")
+				}
+				if err != nil {
+					c.String(http.StatusNotFound, "404 page not found")
+					return
+				}
+			}
+			defer file.Close()
+
+			stat, err := file.Stat()
+			if err != nil {
+				c.String(http.StatusInternalServerError, "500 internal server error")
+				return
+			}
+
+			// Determine content type
+			ct := "application/octet-stream"
+			ext := getExt(filepath)
+			switch ext {
+			case ".html", ".htm":
+				ct = "text/html; charset=utf-8"
+			case ".js", ".mjs":
+				ct = "text/javascript; charset=utf-8"
+			case ".css":
+				ct = "text/css; charset=utf-8"
+			case ".ico":
+				ct = "image/x-icon"
+			case ".svg":
+				ct = "image/svg+xml"
+			case ".woff", ".woff2":
+				ct = "font/woff2"
+			case ".ttf":
+				ct = "font/ttf"
+			case ".json":
+				ct = "application/json"
+			case ".txt":
+				ct = "text/plain; charset=utf-8"
+			}
+
+			c.DataFromReader(http.StatusOK, stat.Size(), ct, file, nil)
 		})
 	} else {
 		s.logger.Warn("web UI not available", zap.Error(err))
@@ -163,15 +226,6 @@ func (s *Server) Start() error {
 
 	s.logger.Info("starting HTTP server", zap.String("addr", addr))
 	return s.httpServer.ListenAndServe()
-}
-
-// mustSub is a helper to get subdirectory from fs
-func mustSub(fsys fs.FS, dir string) fs.FS {
-	sub, err := fs.Sub(fsys, dir)
-	if err != nil {
-		panic(err)
-	}
-	return sub
 }
 
 // Shutdown gracefully shuts down the server

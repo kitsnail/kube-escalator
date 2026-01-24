@@ -2,7 +2,6 @@ apiVersion: v1
 kind: ConfigMap
 metadata:
   name: kube-escalator-config
-  namespace: monitoring
 data:
   config.yaml: |
     server:
@@ -58,7 +57,7 @@ data:
 
           告警: {{ .Labels.alertname }}
           级别: {{ .Labels.severity }}
-          命名空间: {{ index .Labels "namespace" | default "unknown" }}
+          命名空间: {{ with index .Labels "namespace" }}{{ . }}{{ else }}unknown{{ end }}
           实例: {{ .Labels.instance }}
 
           描述: {{ .Annotations.summary }}
@@ -73,6 +72,6 @@ data:
           📢 告警通知
 
           告警: {{ .Labels.alertname }}
-          级别: {{ index .Labels "severity" | default "unknown" }}
+          级别: {{ with index .Labels "severity" }}{{ . }}{{ else }}unknown{{ end }}
           描述: {{ .Annotations.summary }}
           时间: {{ .StartsAt.Format "2006-01-02 15:04:05" }}

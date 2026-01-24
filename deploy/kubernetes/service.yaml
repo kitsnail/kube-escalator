@@ -2,15 +2,14 @@ apiVersion: v1
 kind: Service
 metadata:
   name: kube-escalator
-  namespace: monitoring
   labels:
     app: kube-escalator
 spec:
-  type: ClusterIP
+  type: LoadBalancer
   ports:
-  - name: http
-    port: 8080
-    targetPort: 8080
-    protocol: TCP
+    - name: http
+      port: 8080
+      targetPort: 8080
+      protocol: TCP
   selector:
     app: kube-escalator

@@ -1,0 +1,22 @@
+# Development Dockerfile - Binary is built on host machine
+FROM --platform=linux/amd64 alpine:latest
+
+# Install ca-certificates for HTTPS and tzdata for timezone support
+RUN apk --no-cache add ca-certificates tzdata
+
+WORKDIR /app
+
+# Copy binary from host (built with: GOOS=linux GOARCH=amd64 go build -o bin/kube-escalator ./cmd/server)
+COPY bin/kube-escalator ./kube-escalator
+
+# Create non-root user
+RUN addgroup -g 1000 escalator && \
+    adduser -D -u 1000 -G escalator escalator && \
+    chown -R escalator:escalator /app
+
+USER escalator
+
+EXPOSE 8080
+
+ENTRYPOINT ["/app/kube-escalator"]
+CMD ["--config", "/etc/kube-escalator/config.yaml"]

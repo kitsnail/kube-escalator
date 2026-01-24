@@ -2,12 +2,11 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: kube-escalator
-  namespace: monitoring
   labels:
     app: kube-escalator
     version: v0.1.0
 spec:
-  replicas: 2
+  replicas: 1
   selector:
     matchLabels:
       app: kube-escalator
@@ -19,66 +18,66 @@ spec:
     spec:
       serviceAccountName: kube-escalator
       containers:
-      - name: kube-escalator
-        image: kube-escalator:v0.1.0
-        imagePullPolicy: IfNotPresent
-        ports:
-        - name: http
-          containerPort: 8080
-          protocol: TCP
-        env:
-        - name: CONFIG_PATH
-          value: /etc/kube-escalator/config.yaml
-        # Feishu webhook URLs from secrets
-        - name: FEISHU_WEBHOOK_CRITICAL
-          valueFrom:
-            secretKeyRef:
-              name: kube-escalator-secrets
-              key: feishu-webhook-critical
-        - name: FEISHU_WEBHOOK_WARNING
-          valueFrom:
-            secretKeyRef:
-              name: kube-escalator-secrets
-              key: feishu-webhook-warning
-        - name: FEISHU_WEBHOOK_DEFAULT
-          valueFrom:
-            secretKeyRef:
-              name: kube-escalator-secrets
-              key: feishu-webhook-default
-        volumeMounts:
-        - name: config
-          mountPath: /etc/kube-escalator
-          readOnly: true
-        livenessProbe:
-          httpGet:
-            path: /healthz
-            port: 8080
-          initialDelaySeconds: 10
-          periodSeconds: 10
-          timeoutSeconds: 3
-        readinessProbe:
-          httpGet:
-            path: /readyz
-            port: 8080
-          initialDelaySeconds: 5
-          periodSeconds: 5
-          timeoutSeconds: 3
-        resources:
-          requests:
-            cpu: 100m
-            memory: 128Mi
-          limits:
-            cpu: 500m
-            memory: 512Mi
-        securityContext:
-          runAsNonRoot: true
-          runAsUser: 1000
-          readOnlyRootFilesystem: true
-          capabilities:
-            drop:
-            - ALL
+        - name: kube-escalator
+          image: 192.168.3.81/library/kube-escalator:dev
+          imagePullPolicy: Always
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          env:
+            - name: CONFIG_PATH
+              value: /etc/kube-escalator/config.yaml
+            # Feishu webhook URLs from secrets
+            - name: FEISHU_WEBHOOK_CRITICAL
+              valueFrom:
+                secretKeyRef:
+                  name: kube-escalator-secrets
+                  key: feishu-webhook-critical
+            - name: FEISHU_WEBHOOK_WARNING
+              valueFrom:
+                secretKeyRef:
+                  name: kube-escalator-secrets
+                  key: feishu-webhook-warning
+            - name: FEISHU_WEBHOOK_DEFAULT
+              valueFrom:
+                secretKeyRef:
+                  name: kube-escalator-secrets
+                  key: feishu-webhook-default
+          volumeMounts:
+            - name: config
+              mountPath: /etc/kube-escalator
+              readOnly: true
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 3
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: 8080
+            initialDelaySeconds: 5
+            periodSeconds: 5
+            timeoutSeconds: 3
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
       volumes:
-      - name: config
-        configMap:
-          name: kube-escalator-config
+        - name: config
+          configMap:
+            name: kube-escalator-config
       restartPolicy: Always

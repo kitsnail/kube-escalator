@@ -1,0 +1,105 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: kube-escalator
+  namespace: default
+  annotations:
+    # Nginx Ingress Controller annotations
+    nginx.ingress.kubernetes.io/rewrite-target: /
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/force-ssl-redirect: "true"
+
+    # Proxy settings
+    nginx.ingress.kubernetes.io/proxy-body-size: "10m"
+    nginx.ingress.kubernetes.io/proxy-connect-timeout: "30"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "30"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "30"
+
+    # CORS support (if needed)
+    nginx.ingress.kubernetes.io/enable-cors: "true"
+    nginx.ingress.kubernetes.io/cors-allow-methods: "GET, POST, PUT, DELETE, OPTIONS"
+    nginx.ingress.kubernetes.io/cors-allow-origin: "*"
+
+    # Rate limiting (optional)
+    # nginx.ingress.kubernetes.io/limit-rps: "100"
+
+    # Certificate Manager (if using cert-manager)
+    # cert-manager.io/cluster-issuer: "letsencrypt-prod"
+spec:
+  ingressClassName: nginx
+
+  # TLS configuration (uncomment and configure for HTTPS)
+  # tls:
+  #   - hosts:
+  #       - escalator.yourdomain.com
+  #     secretName: kube-escalator-tls
+
+  rules:
+    - host: escalator.yourdomain.com  # Replace with your domain
+      http:
+        paths:
+          # API endpoints
+          - path: /api
+            pathType: Prefix
+            backend:
+              service:
+                name: kube-escalator
+                port:
+                  number: 8080
+
+          # Health checks
+          - path: /healthz
+            pathType: Exact
+            backend:
+              service:
+                name: kube-escalator
+                port:
+                  number: 8080
+
+          - path: /readyz
+            pathType: Exact
+            backend:
+              service:
+                name: kube-escalator
+                port:
+                  number: 8080
+
+          # Prometheus metrics
+          - path: /metrics
+            pathType: Exact
+            backend:
+              service:
+                name: kube-escalator
+                port:
+                  number: 8080
+
+          # Frontend (catch-all for SPA routing)
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: kube-escalator
+                port:
+                  number: 8080
+
+---
+# Alternative: Ingress without hostname (for local/internal usage)
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: kube-escalator-local
+  namespace: default
+  annotations:
+    nginx.ingress.kubernetes.io/rewrite-target: /
+spec:
+  ingressClassName: nginx
+  rules:
+    - http:  # No host specified - accessible via Ingress IP
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: kube-escalator
+                port:
+                  number: 8080

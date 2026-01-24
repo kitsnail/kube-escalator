@@ -2,16 +2,15 @@ apiVersion: v1
 kind: ServiceAccount
 metadata:
   name: kube-escalator
-  namespace: monitoring
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
   name: kube-escalator
 rules:
-- apiGroups: [""]
-  resources: ["configmaps"]
-  verbs: ["get", "list", "watch"]
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    verbs: ["get", "list", "watch"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
@@ -22,6 +21,5 @@ roleRef:
   kind: ClusterRole
   name: kube-escalator
 subjects:
-- kind: ServiceAccount
-  name: kube-escalator
-  namespace: monitoring
+  - kind: ServiceAccount
+    name: kube-escalator
