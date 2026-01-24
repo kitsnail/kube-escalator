@@ -1,6 +1,7 @@
 package processor
 
 import (
+	"fmt"
 	"regexp"
 	"sync"
 	"time"
@@ -134,3 +135,47 @@ func (s *Silencer) GetStats() map[string]interface{} {
 		"active_rules": activeCount,
 	}
 }
+
+// GetRules returns all silence rules
+func (s *Silencer) GetRules() []types.SilenceRule {
+	s.mutex.RLock()
+	defer s.mutex.RUnlock()
+	return s.rules
+}
+
+// AddRule adds a new silence rule dynamically
+func (s *Silencer) AddRule(rule types.SilenceRule) error {
+	s.mutex.Lock()
+	defer s.mutex.Unlock()
+
+	// Check if rule already exists
+	for _, r := range s.rules {
+		if r.Name == rule.Name {
+			return fmt.Errorf("silence rule with name '%s' already exists", rule.Name)
+		}
+	}
+
+	s.rules = append(s.rules, rule)
+	s.logger.Info("silence rule added dynamically",
+		zap.String("name", rule.Name),
+		zap.String("created_by", rule.CreatedBy))
+	return nil
+}
+
+// RemoveRule removes a silence rule dynamically
+func (s *Silencer) RemoveRule(name string) error {
+	s.mutex.Lock()
+	defer s.mutex.Unlock()
+
+	for i, r := range s.rules {
+		if r.Name == name {
+			s.rules = append(s.rules[:i], s.rules[i+1:]...)
+			s.logger.Info("silence rule removed dynamically",
+				zap.String("name", name))
+			return nil
+		}
+	}
+
+	return fmt.Errorf("silence rule with name '%s' not found", name)
+}
+

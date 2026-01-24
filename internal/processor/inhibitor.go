@@ -1,6 +1,9 @@
 package processor
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
 	"regexp"
 	"sync"
 
@@ -148,7 +151,73 @@ func (i *Inhibitor) GetStats() map[string]interface{} {
 	defer i.mutex.RUnlock()
 
 	return map[string]interface{}{
-		"inhibit_rules":  len(i.rules),
-		"active_alerts":  len(i.activeAlerts),
+		"inhibit_rules": len(i.rules),
+		"active_alerts": len(i.activeAlerts),
 	}
+}
+
+// GetRules returns all inhibit rules
+func (i *Inhibitor) GetRules() []types.InhibitRule {
+	i.mutex.RLock()
+	defer i.mutex.RUnlock()
+	return i.rules
+}
+
+// AddRule adds a new inhibit rule dynamically
+func (i *Inhibitor) AddRule(rule types.InhibitRule) error {
+	i.mutex.Lock()
+	defer i.mutex.Unlock()
+
+	// Check if rule already exists
+	ruleID := i.generateRuleID(rule)
+	for _, r := range i.rules {
+		if i.generateRuleID(r) == ruleID {
+			return fmt.Errorf("inhibit rule already exists")
+		}
+	}
+
+	i.rules = append(i.rules, rule)
+	i.logger.Info("inhibit rule added dynamically",
+		zap.Int("source_matchers", len(rule.SourceMatchers)),
+		zap.Int("target_matchers", len(rule.TargetMatchers)))
+	return nil
+}
+
+// RemoveRule removes an inhibit rule dynamically
+func (i *Inhibitor) RemoveRule(id string) error {
+	i.mutex.Lock()
+	defer i.mutex.Unlock()
+
+	for index, rule := range i.rules {
+		if i.generateRuleID(rule) == id {
+			i.rules = append(i.rules[:index], i.rules[index+1:]...)
+			i.logger.Info("inhibit rule removed dynamically", zap.String("id", id))
+			return nil
+		}
+	}
+
+	return fmt.Errorf("inhibit rule with id '%s' not found", id)
+}
+
+// generateRuleID generates a unique ID for an inhibit rule
+func (i *Inhibitor) generateRuleID(rule types.InhibitRule) string {
+	// Create a deterministic ID based on rule content
+	sourceKey := ""
+	for _, m := range rule.SourceMatchers {
+		sourceKey += m.Key + m.Operator + m.Value + ";"
+	}
+	targetKey := ""
+	for _, m := range rule.TargetMatchers {
+		targetKey += m.Key + m.Operator + m.Value + ";"
+	}
+	equalKey := ""
+	for _, e := range rule.Equal {
+		equalKey += e + ","
+	}
+
+	// Hash combined string for a consistent ID
+	h := sha256.New()
+	h.Write([]byte(sourceKey + "|" + targetKey + "|" + equalKey))
+	hash := h.Sum(nil)
+	return hex.EncodeToString(hash[:8]) // Use first 8 bytes for shorter ID
 }

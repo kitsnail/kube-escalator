@@ -2,6 +2,7 @@ package notifier
 
 import (
 	"fmt"
+	"time"
 
 	"github.com/kitsnail/kube-escalator/pkg/types"
 	"go.uber.org/zap"
@@ -52,4 +53,39 @@ func (m *Manager) GetNotifier(notifierType string) (Notifier, error) {
 		return nil, fmt.Errorf("unknown notifier type: %s", notifierType)
 	}
 	return notifier, nil
+}
+
+// SendTest sends a test notification to the given receiver
+func (m *Manager) SendTest(receiver types.Receiver) error {
+	notifier, ok := m.notifiers[receiver.Type]
+	if !ok {
+		return fmt.Errorf("unknown notifier type: %s", receiver.Type)
+	}
+
+	// Use a simple default test template
+	testTemplate := types.Template{
+		Name:    "default-test",
+		Content: "Test Notification from Kube-Escalator",
+	}
+
+	testAlert := types.Alert{
+		Fingerprint: "test-fingerprint",
+		Status:      "firing",
+		Labels: map[string]string{
+			"alertname": "test-alert",
+			"severity":  "info",
+		},
+		Annotations: map[string]string{
+			"summary":     "Test notification",
+			"description": "This is a test notification from Kube-Escalator",
+		},
+		StartsAt: timeNow(),
+		EndsAt:   timeNow().Add(5 * time.Minute),
+	}
+
+	return notifier.Send(testAlert, receiver, testTemplate)
+}
+
+func timeNow() time.Time {
+	return time.Now()
 }

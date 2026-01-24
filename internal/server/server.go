@@ -8,15 +8,42 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/kitsnail/kube-escalator/internal/api"
 	"github.com/kitsnail/kube-escalator/internal/metrics"
 	"github.com/kitsnail/kube-escalator/internal/notifier"
 	"github.com/kitsnail/kube-escalator/internal/processor"
 	"github.com/kitsnail/kube-escalator/internal/router"
 	"github.com/kitsnail/kube-escalator/internal/server/web"
+	"github.com/kitsnail/kube-escalator/internal/storage"
 	"github.com/kitsnail/kube-escalator/pkg/types"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"go.uber.org/zap"
 )
+
+// serverConfigProvider implements api.ConfigProvider interface
+type serverConfigProvider struct {
+	config *types.Config
+}
+
+func (p *serverConfigProvider) GetReceivers() []types.Receiver {
+	return p.config.Receivers
+}
+
+func (p *serverConfigProvider) GetRoutes() []types.Route {
+	return p.config.Routes
+}
+
+func (p *serverConfigProvider) GetTemplates() []types.Template {
+	return p.config.Templates
+}
+
+func (p *serverConfigProvider) GetSilences() []types.SilenceRule {
+	return p.config.Silences
+}
+
+func (p *serverConfigProvider) GetInhibitRules() []types.InhibitRule {
+	return p.config.InhibitRules
+}
 
 // Server represents the HTTP server
 type Server struct {
@@ -27,8 +54,19 @@ type Server struct {
 	silencer           *processor.Silencer
 	inhibitor          *processor.Inhibitor
 	escalationManager  *processor.EscalationManager
+	alertStore         *storage.Store
+	configAPI          *api.ConfigAPI
+	alertsAPI          *api.AlertsAPI
+	receiversAPI       *api.ReceiversAPI
+	routesAPI          *api.RoutesAPI
+	templatesAPI       *api.TemplatesAPI
+	silencesAPI        *api.SilencesAPI
+	inhibitsAPI        *api.InhibitsAPI
+	healthAPI          *api.HealthAPI
+	statsAPI           *api.StatsAPI
 	logger             *zap.Logger
 	httpServer         *http.Server
+	startTime          time.Time
 }
 
 // NewServer creates a new HTTP server
@@ -42,6 +80,38 @@ func NewServer(
 	escalationManager *processor.EscalationManager,
 	logger *zap.Logger,
 ) *Server {
+	// Create alert store
+	alertStore := storage.NewStore(10000, logger) // Store up to 10000 alerts
+
+	// Create config provider
+	configProvider := &serverConfigProvider{config: config}
+
+	// Create API instances
+	configAPI := api.NewConfigAPI(nil, "", logger) // Loader will be set later
+	alertsAPI := api.NewAlertsAPI(alertStore, logger)
+	receiversAPI := api.NewReceiversAPI(configProvider, logger)
+	routesAPI := api.NewRoutesAPI(configProvider, logger)
+	templatesAPI := api.NewTemplatesAPI(configProvider, logger)
+	silencesAPI := api.NewSilencesAPI(configProvider, logger)
+	inhibitsAPI := api.NewInhibitsAPI(configProvider, logger)
+	healthAPI := api.NewHealthAPI(configProvider, logger)
+	statsAPI := api.NewStatsAPI(configProvider, logger)
+
+	// Set dependencies
+	configAPI.SetReloadFunc(func() (*types.Config, error) {
+		return config, nil // Placeholder: in real implementation, reload from file
+	})
+	alertsAPI.SetSilencer(silencer)
+	receiversAPI.SetNotifier(notifierManager)
+	silencesAPI.SetSilencer(silencer)
+	inhibitsAPI.SetInhibitor(inhibitor)
+
+	// Set alert store for APIs
+	healthAPI.SetAlertStore(alertStore)
+	statsAPI.SetAlertStore(alertStore)
+	healthAPI.SetSilencer(silencer)
+	statsAPI.SetSilencer(silencer)
+
 	srv := &Server{
 		config:          config,
 		router:          alertRouter,
@@ -49,7 +119,18 @@ func NewServer(
 		deduplicator:    deduplicator,
 		silencer:        silencer,
 		inhibitor:       inhibitor,
+		alertStore:       alertStore,
+		configAPI:        configAPI,
+		alertsAPI:        alertsAPI,
+		receiversAPI:     receiversAPI,
+		routesAPI:        routesAPI,
+		templatesAPI:     templatesAPI,
+		silencesAPI:      silencesAPI,
+		inhibitsAPI:      inhibitsAPI,
+		healthAPI:        healthAPI,
+		statsAPI:         statsAPI,
 		logger:          logger,
+		startTime:       time.Now(),
 	}
 
 	// Initialize escalation manager with callback if configured
@@ -111,7 +192,72 @@ func (s *Server) Start() error {
 	// API Routes
 	apiV1 := r.Group("/api/v1")
 	{
+		// Alert webhooks (existing)
 		apiV1.POST("/alerts", s.handleAlerts)
+
+		// Alert history and management
+		apiV1.GET("/alerts", s.alertsAPI.GetAlerts)
+		apiV1.GET("/alerts/:id", s.alertsAPI.GetAlert)
+		apiV1.POST("/alerts/:id/silence", s.alertsAPI.SilenceAlert)
+		apiV1.GET("/alerts/stats", s.alertsAPI.GetAlertStats)
+		apiV1.GET("/alerts/trend", s.alertsAPI.GetAlertTrend)
+
+		// Configuration
+		apiV1.GET("/config", s.configAPI.GetConfig)
+		apiV1.POST("/config/reload", s.configAPI.ReloadConfig)
+		apiV1.POST("/config/validate", s.configAPI.ValidateConfig)
+		apiV1.GET("/config/stats", s.configAPI.GetStats)
+
+		// Receivers
+		apiV1.GET("/receivers", s.receiversAPI.GetReceivers)
+		apiV1.GET("/receivers/:name", s.receiversAPI.GetReceiver)
+		apiV1.POST("/receivers", s.receiversAPI.CreateReceiver)
+		apiV1.PUT("/receivers/:name", s.receiversAPI.UpdateReceiver)
+		apiV1.DELETE("/receivers/:name", s.receiversAPI.DeleteReceiver)
+		apiV1.POST("/receivers/:name/test", s.receiversAPI.TestReceiver)
+
+		// Routes
+		apiV1.GET("/routes", s.routesAPI.GetRoutes)
+		apiV1.GET("/routes/:name", s.routesAPI.GetRoute)
+		apiV1.POST("/routes", s.routesAPI.CreateRoute)
+		apiV1.PUT("/routes/:name", s.routesAPI.UpdateRoute)
+		apiV1.DELETE("/routes/:name", s.routesAPI.DeleteRoute)
+
+		// Templates
+		apiV1.GET("/templates", s.templatesAPI.GetTemplates)
+		apiV1.GET("/templates/:name", s.templatesAPI.GetTemplate)
+		apiV1.POST("/templates", s.templatesAPI.CreateTemplate)
+		apiV1.PUT("/templates/:name", s.templatesAPI.UpdateTemplate)
+		apiV1.DELETE("/templates/:name", s.templatesAPI.DeleteTemplate)
+		apiV1.POST("/templates/preview", s.templatesAPI.PreviewTemplate)
+		apiV1.GET("/templates/sample-data", s.templatesAPI.GetSampleData)
+
+		// Silences
+		apiV1.GET("/silences", s.silencesAPI.GetSilences)
+		apiV1.GET("/silences/:name", s.silencesAPI.GetSilence)
+		apiV1.POST("/silences", s.silencesAPI.CreateSilence)
+		apiV1.DELETE("/silences/:name", s.silencesAPI.DeleteSilence)
+		apiV1.GET("/silences/expired", s.silencesAPI.ExpiredSilences)
+		apiV1.GET("/silences/stats", s.silencesAPI.GetSilenceStats)
+
+		// Inhibit rules
+		apiV1.GET("/inhibit-rules", s.inhibitsAPI.GetInhibitRules)
+		apiV1.GET("/inhibit-rules/:id", s.inhibitsAPI.GetInhibitRule)
+		apiV1.POST("/inhibit-rules", s.inhibitsAPI.CreateInhibitRule)
+		apiV1.DELETE("/inhibit-rules/:id", s.inhibitsAPI.DeleteInhibitRule)
+
+		// Health
+		apiV1.GET("/health", s.healthAPI.GetHealth)
+		apiV1.GET("/health/live", s.healthAPI.GetLiveness)
+		apiV1.GET("/health/ready", s.healthAPI.GetReadiness)
+
+		// Statistics
+		apiV1.GET("/stats/overview", s.statsAPI.GetOverview)
+		apiV1.GET("/stats/receivers", s.statsAPI.GetReceiverStats)
+		apiV1.GET("/stats/routes", s.statsAPI.GetRouteStats)
+		apiV1.GET("/stats/alerts/trend", s.statsAPI.GetAlertTrend)
+		apiV1.GET("/stats/alerts/severity", s.statsAPI.GetAlertSeverity)
+		apiV1.GET("/stats/alerts/status", s.statsAPI.GetAlertStatus)
 	}
 
 	// Health and Metrics
@@ -326,6 +472,11 @@ func (s *Server) processAlert(alert types.Alert) error {
 	// Send notification using manager
 	if err := s.notifierManager.Send(alert, *receiver, tmpl); err != nil {
 		return fmt.Errorf("notification failed: %w", err)
+	}
+
+	// Store alert in history
+	if s.alertStore != nil {
+		s.alertStore.Add(alert, receiver.Name, alert.Status)
 	}
 
 	// Phase 3: Track alert for escalation if configured
